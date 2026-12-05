@@ -43,7 +43,9 @@ jobs:
           pip install -q -r requirements.txt
           python -m scripts.market_hours_guard --force "$FORCE"
       - name: SSH deploy
-        if: ${{ secrets.EC2_HOST != '' }}
+        # secrets.* is illegal in an if: and failed the job before any step.
+        # SSH stays off until the owner sets the repository variable ALLOW_SSH_DEPLOY to true.
+        if: vars.ALLOW_SSH_DEPLOY == 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.EC2_HOST }}
