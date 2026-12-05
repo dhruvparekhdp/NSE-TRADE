@@ -106,9 +106,10 @@ class AngelBroker:
         raise RateLimited("AB1021 retries exhausted")
 
     def _live_guard(self) -> None:
-        s = get_settings()
-        if not (s.mode == "live" and s.live_orders):
-            raise Rejected("live orders disabled (need mode=live AND live_orders=true)")
+        """Four flags, not two (NSE-006). Pytest forces every one of them off."""
+        from broker.live_guard import assert_live_orders_allowed
+
+        assert_live_orders_allowed()
 
     def get_order_by_tag(self, client_tag: str) -> dict[str, Any] | None:
         return self._orders_by_tag.get(client_tag)
