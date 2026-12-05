@@ -14,6 +14,7 @@ _NAME_ONLY = re.compile(r"^(?:#\s*)?([A-Z][A-Z0-9_]*)=$")
 # value would override the code default.
 _BLANK_OK = {
     "ADMIN_PASSWORD",
+    "ADMIN_TOKEN",
     "ANGEL_API_KEY",
     "ANGEL_CLIENT_CODE",
     "ANGEL_PIN",
