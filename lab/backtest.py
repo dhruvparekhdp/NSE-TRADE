@@ -7,10 +7,13 @@ from datetime import date
 from typing import Any
 
 from core.costs import cost_in_r, rates_for, round_trip
-from core.exits import ExitRules, Position, fill_entry, step_exits
-from core.risk import PortfolioState, RiskLimits, can_open, size
+from core.exits import ExitRules, Position, fill_entry, fill_entry_at_open, step_exits
+from core.indicators import atr as atr_series
+from core.risk import PortfolioState, RiskLimits, can_open, on_swing_close, on_swing_open, size
+from core.sessions import daily_bar_close_ms
 from core.types import Bar, Signal
 from data.universe import universe_on
+from lab.context import bars_for_strategy
 from strategies.base import BarView, Context, Strategy, mirror, random_baseline
 
 
@@ -83,9 +86,14 @@ def run_daily_book(
     limits: RiskLimits | None = None,
     ctx_factory: Any = None,
     hold_sessions: int = 20,
+    sector_map: dict[str, str] | None = None,
 ) -> BacktestResult:
     """Book B daily backtest with correct LIMIT fills, gap stops, trail (V2-1)."""
     limits = limits or RiskLimits()
+    if sector_map is None:
+        from data.sectors import load_sector_map
+
+        sector_map = load_sector_map() or None
     state = PortfolioState(capital=capital, start_capital=capital)
     result = BacktestResult()
     rules = ExitRules(
@@ -103,7 +111,7 @@ def run_daily_book(
     for i in range(len(daily_bars)):
         bar = daily_bars[i]
         # After close for signals; entry uses the bar's own open as fill day 09:15
-        decision_ms = bar.ts_ms + 6 * 3600 * 1000  # ~15:15 — daily bar closed
+        decision_ms = daily_bar_close_ms(bar.ts_ms) + 1_000  # after CAS / session close (R12)
         view = BarView(bars=daily_bars[: i + 1], decision_ms=decision_ms, timeframe="1d")
         ctx = Context(trade_date=str(i), news_score=None)
         if ctx_factory:
@@ -111,7 +119,13 @@ def run_daily_book(
 
         # Try fill pending entry on this bar (next day after signal)
         if pending is not None and open_pos is None:
-            fill = fill_entry(pending, bar, rules)
+            if (pending.features or {}).get("entry_mode") == "open":
+                fill = fill_entry_at_open(pending, bar, rules)
+                atr_o = pending.features.get("atr14") if pending.features else None
+                if atr_o is not None:
+                    pending.stop = fill.price - 2.5 * float(atr_o)
+            else:
+                fill = fill_entry(pending, bar, rules)
             if fill is None:
                 result.no_fills.append(pending)
                 pending = None
@@ -126,7 +140,11 @@ def run_daily_book(
                     limits,
                 )
                 if sz.qty <= 0:
-                    result.no_fills.append(pending)
+                    # R2: size refusal is not a market no_fill — keep the machine reason.
+                    pending.features = {
+                        **(pending.features or {}),
+                        "skip_reason": sz.reason,
+                    }
                     pending = None
                 else:
                     risk_inr = abs(fill.price - pending.stop) * sz.qty
@@ -157,6 +175,7 @@ def run_daily_book(
                     )
                     state.open_swing += 1
                     state.open_symbols.add(symbol)
+                    on_swing_open(state, symbol, sector_map)
                     atr_from_sig = pending.features.get("atr14") if pending else None
                     pending = None
                     # Entry day: stop applies from the open (conservative) — step this bar
@@ -167,20 +186,26 @@ def run_daily_book(
                         result.trades.append(open_trade)
                         state.open_swing = max(0, state.open_swing - 1)
                         state.open_symbols.discard(symbol)
+                        on_swing_close(state, symbol, sector_map)
                         open_pos = None
                         open_trade = None
                     continue
 
         # Manage open position on subsequent bars
         if open_pos is not None and open_trade is not None:
-            atr_f = abs(open_trade.entry_price - open_trade.stop_init) / 2.5 or None
-            # Prefer feature atr if present on trade — not stored; use trail from closes
+            # R13 / PLAN A10: trail from current ATR14 on daily bars, not entry stop/2.5
+            hs = [b.high for b in daily_bars[: i + 1]]
+            ls = [b.low for b in daily_bars[: i + 1]]
+            cs = [b.close for b in daily_bars[: i + 1]]
+            atr14 = atr_series(hs, ls, cs, 14)[-1]
+            atr_f = float(atr14) if atr14 is not None else None
             open_pos, ev = step_exits(open_pos, bar, rules, atr=atr_f)
             if ev:
                 _close_bt(open_trade, ev.price, ev.ts_ms, ev.reason, open_pos.sessions_held)
                 result.trades.append(open_trade)
                 state.open_swing = max(0, state.open_swing - 1)
                 state.open_symbols.discard(symbol)
+                on_swing_close(state, symbol, sector_map)
                 open_pos = None
                 open_trade = None
             continue
@@ -188,13 +213,15 @@ def run_daily_book(
         if open_pos is not None or pending is not None:
             continue
 
+        if ctx.extras.get("block_new_entries"):
+            continue
         sigs = strategy.on_bar(symbol, view, ctx)
         for sig in sigs:
             result.signals.append(sig)
             result.signals.append(mirror(sig))
             if i > 0:
                 result.signals.append(random_baseline(sig, daily_bars[i - 1].ts_ms, daily_bars[i].ts_ms))
-            ok, _reason = can_open(state, sig, limits, decision_ms)
+            ok, _reason = can_open(state, sig, limits, decision_ms, sector_map=sector_map)
             if not ok or sig.role != "pick":
                 continue
             pending = sig
@@ -233,16 +260,18 @@ def run_intraday_day(
     open_pos: Position | None = None
     open_tr: BTTrade | None = None
     ctx = ctx or Context(trade_date="day")
+    # R5: one trade per strategy × symbol × day (no re-entry after a stop).
+    done_today: set[str] = set()
 
     for i, bar in enumerate(bars_1m):
         decision_ms = bar.ts_ms + 60_000
-        view = BarView(bars=bars_1m[: i + 1], decision_ms=decision_ms, timeframe="1m")
 
         if open_pos is not None and open_tr is not None:
             open_pos, ev = step_exits(open_pos, bar, rules, atr=None)
             if ev:
                 _close_bt(open_tr, ev.price, ev.ts_ms, ev.reason, open_pos.sessions_held)
                 result.trades.append(open_tr)
+                done_today.add(open_tr.strategy)
                 state.open_intraday = 0
                 state.open_symbols.discard(symbol)
                 open_pos = None
@@ -252,6 +281,11 @@ def run_intraday_day(
         for strat in strategies:
             if strat.book != "A":
                 continue
+            if strat.id in done_today:
+                continue
+            # R6 / B14: resample 1m → strategy timeframe before on_bar
+            tf_bars = bars_for_strategy(bars_1m[: i + 1], strat.timeframe)
+            view = BarView(bars=tf_bars, decision_ms=decision_ms, timeframe=strat.timeframe)
             for sig in strat.on_bar(symbol, view, ctx):
                 result.signals.append(sig)
                 ok, _ = can_open(state, sig, limits, decision_ms)
@@ -285,6 +319,7 @@ def run_intraday_day(
                 )
                 state.open_intraday = 1
                 state.open_symbols.add(symbol)
+                done_today.add(sig.strategy)
                 break
             if open_tr:
                 break

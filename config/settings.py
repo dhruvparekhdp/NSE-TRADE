@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     max_position_pct_capital: float = 300.0
     max_mis_exposure_x: float = 3.0
     max_open_intraday: int = 3
-    max_open_swing: int = 5
+    max_open_swing: int = 4  # R2: ₹25k slots at ₹1L so CNC ₹20k floor clears after floor(qty)
     daily_loss_limit_pct: float = 2.0
     floor_pct: float = 80.0
 
@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     web_host: str = "127.0.0.1"
     web_port: int = 8090
     cookie_secure: bool = True  # false only for local plain-HTTP dev / pytest
+    # Trust X-Forwarded-Proto / X-Real-IP only when TCP peer is loopback (review R3).
+    # Production behind same-host nginx MUST set TRUSTED_PROXY=true.
+    trusted_proxy: bool = False
     data_dir: Path = Path("./var")  # runtime only; Python package `data/` is separate
     database_url: str | None = None  # postgres nse_engine — keys live here
     admin_password: SecretStr | None = None  # bootstrap login; prefer PORTAL_ADMIN_HASH
@@ -128,15 +131,20 @@ class Settings(BaseSettings):
             return False
         return v
 
+    @staticmethod
+    def _secret_present(value: SecretStr | None) -> bool:
+        return bool(value and value.get_secret_value().strip())
+
     @property
     def angel_configured(self) -> bool:
         return all(
-            [
+            self._secret_present(x)
+            for x in (
                 self.angel_api_key,
                 self.angel_client_code,
                 self.angel_pin,
                 self.angel_totp_secret,
-            ]
+            )
         )
 
 

@@ -132,3 +132,25 @@ The engine itself is not affected today (systemd sets TZ before the process star
 aware UTC datetime so it can never happen (ticket V0-9). No support email to Angel is needed.
 Still to do (owner): clear the terminal; rotate the MPIN and API key, which were printed to the terminal by the SDK's error log
 during one test, and re-issue the TOTP key, which was shared in chat; save the new values on /keys and run Test Angel once.
+
+## 2026-10-24 — Mac + ThinkPad compute split (owner)
+
+Same pattern as crypto: **Mac** for dev/CI; **ThinkPad on Tailscale** for heavy NSE backtests, full PREREG runs, lake builds, news LLM batches, and optional local LLM experiments. **EC2** remains paper/live scheduler + `/keys` + Angel order IP. Spec: `docs/COMPUTE_LAYOUT.md`.
+
+## 2026-10-24 — V8 news / events / FY data (plan approved in chat, not built)
+
+Owner asked to extend beyond V-NEXT: capture **FY 2026-27** (from 2026-04-01) Angel 1m + live stream bucketed to **1s bars for research** (SnapQuote is event-driven, not guaranteed 1 Hz); broaden **stock-level news** scrape; reuse **crypto HF Space + LLM budget + shared headlines** (`docs/SHARED_INFRA.md`); run **event studies** (drop/rebound after bad headlines, e.g. security-lapse names); extend **watchlist**; pre-register strategies only after base rates exist.
+
+Decisions:
+- Full spec in `docs/research/NEWS_EVENT_RESEARCH.md`; implementation on future `feat/v8-*` branches.
+- Store 1s bars only for event windows ±5 sessions by default (disk/RAM cap); full FY at 1m per plan A7.
+- `news_filter_enabled` remains **false** until E* trials show lift in both halves where data exists.
+- Hermes = port **pattern** (dedupe + `ask_json` extract), not shared crypto trading DB.
+
+## 2026-11-01 — Book A paper wallet separate from Book B (C12/C19)
+
+**Decision:** Book A intraday paper uses its own `paper_cycles` row with `book='A'` and ₹1,00,000 starting wallet. Book B swing wallet and open CNC positions are unchanged.
+
+**Why:** Book B already holds ~₹17k cash and four swing lines; mixing MIS intraday margin with CNC cash would double-count and break C17 equity rules. MIS uses 20% margin (5×); blocked margin and closed P&L move only the Book A wallet.
+
+**Owner:** Claude planner for Monday 2 Nov 2026 paper run.

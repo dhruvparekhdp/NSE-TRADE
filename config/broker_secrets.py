@@ -48,11 +48,17 @@ def _plain(value: Any) -> str:
     return str(value).strip()
 
 
-def load_broker_secrets() -> BrokerSecrets:
-    """Return the four Angel credentials or raise BrokerSecretsMissing."""
-    from config.settings import get_settings
+def load_broker_secrets(settings: Any | None = None) -> BrokerSecrets:
+    """Return the four Angel credentials or raise BrokerSecretsMissing.
 
-    settings = get_settings()
+    Pass ``settings`` when a caller already holds them (the login job's test
+    double). The default reads the process settings, which include the secret
+    store after ``apply_db_secrets``.
+    """
+    if settings is None:
+        from config.settings import get_settings
+
+        settings = get_settings()
     found: dict[str, str] = {}
     missing: list[str] = []
     for env_name, attr in BROKER_SECRET_FIELDS:
