@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 Product = Literal["MIS", "CNC"]
+FoKind = Literal["nfo_opt", "nfo_fut"]
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,25 @@ def round_trip(
         dp = _r2(rates.dp_inr * (1.0 + rates.dp_gst_pct / 100.0))
     total = _r2(brok + stt + exchange + sebi + stamp + gst + dp)
     return CostBreakdown(brok, stt, exchange, sebi, stamp, gst, dp, total)
+
+
+def fo_costs(side: int, turnover: float, kind: FoKind, raw: dict[str, Any] | None = None) -> CostBreakdown:
+    """One executed F&O order (PLAN_V9 V9-2).
+
+    ``turnover`` is premium for options and notional for futures. ``side`` > 0 is a buy.
+    Brokerage is the flat ₹20, not the equity minimum. STT is charged on sells only.
+    Rates are not marked verified against a contract note.
+    """
+    raw = raw or load_rates()
+    rates = raw[kind]
+    brokerage = _r2(float(rates["brokerage_flat_inr"]))
+    stt = _r2(turnover * float(rates["stt_sell_pct"]) / 100.0) if side < 0 else 0.0
+    exchange = _r2(turnover * float(rates["exchange_pct"]) / 100.0)
+    sebi = _r2(turnover * float(rates["sebi_pct"]) / 100.0)
+    stamp = _r2(turnover * float(rates["stamp_buy_pct"]) / 100.0) if side > 0 else 0.0
+    gst = _r2((brokerage + exchange + sebi) * float(rates["gst_pct"]) / 100.0)
+    total = _r2(brokerage + stt + exchange + sebi + stamp + gst)
+    return CostBreakdown(brokerage, stt, exchange, sebi, stamp, gst, 0.0, total)
 
 
 def cost_in_r(

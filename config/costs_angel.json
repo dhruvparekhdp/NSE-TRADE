@@ -30,5 +30,23 @@
     "dp_gst_pct": 18.0
   },
   "slippage_pct_mis": 0.03,
-  "slippage_pct_cnc": 0.05
+  "slippage_pct_cnc": 0.05,
+  "nfo_opt": {
+    "brokerage_flat_inr": 20.0,
+    "stt_sell_pct": 0.15,
+    "exchange_pct": 0.03553,
+    "sebi_pct": 0.0001,
+    "stamp_buy_pct": 0.003,
+    "gst_pct": 18.0,
+    "note": "PLAN_V9 V9-2. Budget 2026 STT on option sell premium. Exchange and stamp VERIFY on a contract note."
+  },
+  "nfo_fut": {
+    "brokerage_flat_inr": 20.0,
+    "stt_sell_pct": 0.05,
+    "exchange_pct": 0.00183,
+    "sebi_pct": 0.0001,
+    "stamp_buy_pct": 0.002,
+    "gst_pct": 18.0,
+    "note": "PLAN_V9 V9-2. STT on futures sell notional. Exchange and stamp VERIFY on a contract note."
+  }
 }
