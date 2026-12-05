@@ -374,7 +374,14 @@ class EngineRunner:
         log.info("job: history backfill")
 
     async def job_backup(self) -> None:
-        log.info("job: backups")
+        """SQLite backup under DATA_DIR/backups (plan A14.2). Lake tar stays a disk job."""
+        import time
+
+        from engine.backup import backup_sqlite
+
+        dest = self.data_dir / "backups"
+        path = backup_sqlite(self.data_dir / "engine.db", dest, now_ms=int(time.time() * 1000))
+        log.info("backup wrote %s", path.name)
 
     async def job_news(self) -> None:
         """Headlines every 15 min (PLAN_V2 V1b)."""
