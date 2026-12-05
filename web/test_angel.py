@@ -148,7 +148,7 @@ async def handle_test_angel(request: web.Request) -> web.Response:
         api = factory()
         totp_now = totp_factory if totp_factory else (lambda: "000000")
     else:
-        from broker.smartconnect_factory import build_smart_connect
+        from broker.smartconnect_factory import build_smart_connect, totp_now_utc
 
         try:
             secrets = load_broker_secrets()
@@ -162,10 +162,10 @@ async def handle_test_angel(request: web.Request) -> web.Response:
                 }
             )
         api = build_smart_connect()
-        import pyotp
+        secret = "".join(secrets.totp_secret.split()).upper()
 
         def totp_now() -> str:
-            return pyotp.TOTP(secrets.totp_secret).now()
+            return totp_now_utc(secret)
 
     body = run_test_angel(api=api, totp_now=totp_now)
     return web.json_response(body)

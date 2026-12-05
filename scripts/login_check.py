@@ -10,11 +10,12 @@ import sys
 
 def main() -> int:
     try:
-        import pyotp
-        from SmartApi import SmartConnect
+        import pyotp  # noqa: F401 — presence check
+        from SmartApi import SmartConnect  # noqa: F401
     except ImportError:
         print("install smartapi-python pyotp first", file=sys.stderr)
         return 1
+    from broker.smartconnect_factory import build_smart_connect, totp_now_utc
     from config.broker_secrets import BrokerSecretsMissing, load_broker_secrets
     from config.secrets_loader import apply_db_secrets
 
@@ -28,8 +29,8 @@ def main() -> int:
     except BrokerSecretsMissing as exc:
         print(exc, file=sys.stderr)
         return 1
-    api = SmartConnect(api_key=secrets.api_key)
-    totp = pyotp.TOTP(secrets.totp_secret).now()
+    api = build_smart_connect()
+    totp = totp_now_utc("".join(secrets.totp_secret.split()).upper())
     sess = api.generateSession(secrets.client_code, secrets.pin, totp)
     print("1 LOGIN :", sess.get("status"), sess.get("message"), sess.get("errorcode"))
     if not sess.get("status"):
